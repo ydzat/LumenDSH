@@ -4,9 +4,10 @@ import {execFileSync} from 'node:child_process';
 import {appendFileSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {runTask} from '../integrations/phone/task-runner.mjs';
+import {ensure as ensureAdb} from '../integrations/companion/adb-auto.mjs';
 
 const home = process.env.HOME;
-const serial = process.env.PHONE_SERIAL || '127.0.0.1:5555';
+const serial = process.env.PHONE_SERIAL || await ensureAdb();
 const adb = (args, timeout = 30000) => execFileSync('adb', ['-s', serial, ...args],
   {encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024}).toString();
 const file = process.argv[2];

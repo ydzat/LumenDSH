@@ -111,7 +111,10 @@ export async function ensure({force = false} = {}) {
   throw new Error(`could not connect to ${target}`);
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
+const invokedDirectly = (() => {
+  try { return import.meta.url === new URL(`file://${process.argv[1]}`).href; } catch { return false; }
+})();
+const [cmd, ...rest] = invokedDirectly ? process.argv.slice(2) : [];
 if (cmd === 'ensure') {
   console.log(await ensure());
 } else if (cmd === 'status') {
