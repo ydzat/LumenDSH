@@ -41,18 +41,17 @@ if [ -z "${sup:-}" ]; then say "no supervisor; refusing to touch processes"; exi
 
 printf '%s\n' "${NOTE:-$DEFAULT_NOTE}" > "$NUDGE" && say "nudge flag written"
 echo $$ > "$HOLD"
+# Retire the host FIRST. It is detached and owns the slot port, so if it is still
+# alive when the new stack starts the bind fails, the health probe marks the stack
+# dead and the watchdog burns extra restarts (observed 2026-11-28: 4 instead of 1).
+for h in $hosts; do say "retiring host $h"; kill -TERM "$h" 2>&1 || true; done
+[ -n "${hosts:-}" ] && sleep 4
 [ -n "${stack:-}" ] && { say "retiring stack $stack"; kill -TERM "$stack" 2>&1 || say "stack kill failed"; }
 for i in $(seq 1 60); do
   sleep 2
   now=$(psx | awk -v s="$sup" '$2==s && /stack\.mjs/ {print $1}' | head -1)
   if [ -n "${now:-}" ] && [ "$now" != "${stack:-}" ]; then
-    sleep 8
-    for h in $hosts; do
-      if psx | awk -v h="$h" '$1==h' | grep -q .; then
-        say "retiring stale host $h"; kill -TERM "$h" 2>&1 || true
-      fi
-    done
-    sleep 3; rm -f "$HOLD"
+    sleep 6; rm -f "$HOLD"
     say "stack restarted as $now after $((i*2))s; hold released"
     exit 0
   fi
