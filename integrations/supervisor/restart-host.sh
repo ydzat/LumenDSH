@@ -1,0 +1,50 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# restart-host.sh - sanctioned DSH restart: hold the watchdog, retire the current
+# stack slot, let supervise.mjs bring a fresh stack (and host) up, release.
+#
+# Why the indirection: `ps | grep stack.mjs` also matches supervise.mjs, because
+# the supervisor's argv embeds the child command. Killing that hit the watchdog
+# and left an orphaned host holding the slot port (2026-11-28). The stack is
+# therefore resolved as the supervisor's child, never by substring alone.
+#
+#   restart-host.sh            perform the restart
+#   restart-host.sh --dry-run  only report what it would do
+set -u
+STATE="$HOME/.local/state/sliver-wolf-stack"; HOLD="$STATE/hold"; LOG="$STATE/manual-restart.log"
+DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
+mkdir -p "$STATE"
+[ "$DRY" = 0 ] && exec >>"$LOG" 2>&1
+
+psx() { adb shell "ps -A -o PID,PPID,ARGS 2>/dev/null" 2>/dev/null; }
+say() { echo "$@"; }
+
+say "=== $(date -Is) restart requested by $$ (dry-run=$DRY) ==="
+sup=$(psx | grep 'supervise\.mjs' | grep -v grep | awk '{print $1}' | head -1)
+stack=$(psx | awk -v s="${sup:-0}" '$2==s && /stack\.mjs/ {print $1}' | head -1)
+# The DSH host is intentionally detached (PPID 1), so "PPID 1" alone does not
+# mean orphan. Remember today's host, and only retire it if it outlives the
+# stack restart — that is the stale-orphan case that blocks the slot port.
+hosts=$(psx | grep 'dsh/lib/bin' | grep -v grep | awk '{print $1}')
+say "supervisor=${sup:-none} stack=${stack:-none} host=${hosts:-none}"
+
+if [ "$DRY" = 1 ]; then say "dry-run: nothing changed"; exit 0; fi
+if [ -z "${sup:-}" ]; then say "no supervisor; refusing to touch processes"; exit 1; fi
+
+echo $$ > "$HOLD"
+[ -n "${stack:-}" ] && { say "retiring stack $stack"; kill -TERM "$stack" 2>&1 || say "stack kill failed"; }
+for i in $(seq 1 60); do
+  sleep 2
+  now=$(psx | awk -v s="$sup" '$2==s && /stack\.mjs/ {print $1}' | head -1)
+  if [ -n "${now:-}" ] && [ "$now" != "${stack:-}" ]; then
+    sleep 8
+    for h in $hosts; do
+      if psx | awk -v h="$h" '$1==h' | grep -q .; then
+        say "retiring stale host $h"; kill -TERM "$h" 2>&1 || true
+      fi
+    done
+    sleep 3; rm -f "$HOLD"
+    say "stack restarted as $now after $((i*2))s; hold released"
+    exit 0
+  fi
+done
+rm -f "$HOLD"; say "timeout waiting for a new stack"; exit 1
