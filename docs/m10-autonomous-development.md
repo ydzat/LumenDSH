@@ -145,12 +145,16 @@ the restart wrapper was meant to chain "hold watchdog → restart slot → nudge
 Every deliberate restart should go through that wrapper so development continues
 without a user message.
 
-**Status 2026-11-28 — only half of this landed; read before trusting it.** The
-wrapper now lives in the repository at `integrations/supervisor/restart-host.sh`
-(symlinked as `~/agent-workspace/restart-host.sh`) and implements "hold → restart
-slot → release". It is verified with `--dry-run` and one real restart. The nudge
-half is **absent**: `~/agent-workspace/nudge.mjs` does not exist on this device,
-so a deliberate restart still needs a user message to resume work.
+**Status 2026-11-28 — the wrapper now carries the whole chain.** It lives in the
+repository at `integrations/supervisor/restart-host.sh` (symlinked as
+`~/agent-workspace/restart-host.sh`) and does "hold → restart slot → release",
+then leaves `~/.local/state/sliver-wolf-m9/nudge-on-start` for the companion
+plugin to consume on host start: the flag file's first line becomes the
+continuation prompt (`scheduleStartupNudge` in `integrations/companion/host.mjs`).
+The standalone `nudge.mjs` this section once described is not needed for that and
+does not exist on this device. Autonomy still wins: while `policy.enabled` and
+not paused, the plugin drops the flag instead of queueing, because autonomy
+schedules its own wake-ups.
 
 
 ## Voice input on device (2026-10-26)

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {appendFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {execFileSync, spawn} from 'node:child_process';
 import {PolicyStore, TurnBudget, atomicJson, loadJson, activityPrompt, limitsForActivity, recoveryTarget, recoveryPlan, firstWakeSoon, developDue, planFor} from './policy.mjs';
 import {buildSituation} from './situation.mjs';
@@ -256,8 +256,11 @@ export function apply(ctx, config = {}) {
     // Autonomy resolves its own wake-ups. A synthetic continuation would sit in
     // the queue and make the next reserved run yield to it instead of working.
     if (policy.enabled && !policy.paused) { rmSync(nudgeFlag, {force: true}); return; }
-    const text = (process.env.SLIVER_WOLF_NUDGE_TEXT ??
-      '【自动继续】M11：先检查当前进度（git status、最近提交、待办），然后继续 M11 剩余项；每步验证后提交并推送 agent/dev。');
+    // The restart wrapper writes the continuation text into the flag file, so a
+    // deliberate restart can say what it interrupted instead of a stale default.
+    const flagText = (() => { try { return readFileSync(nudgeFlag, 'utf8').trim(); } catch { return ''; } })();
+    const text = flagText || (process.env.SLIVER_WOLF_NUDGE_TEXT ??
+      '【自动继续】宿主已重启：先检查当前进度（git status、最近提交、待办），再继续被中断的工作；每步验证后提交并推送 agent/dev。');
     let attempts = 0;
     const timer = setInterval(async () => {
       attempts += 1;
